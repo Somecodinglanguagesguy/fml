@@ -29,6 +29,33 @@ static int64_t eval_coord_axis(const char *s, size_t *p, size_t end) {
     return v;
 }
 
+static bool has_return_protocol(const char *src) {
+    // Strip whitespace and `,,` comments into a normalized token stream
+    char *norm = calloc(1, MAX_SRC);
+    if (!norm) return false;
+    size_t j = 0;
+    for (size_t i = 0; src[i]; ) {
+        if (isspace((unsigned char)src[i])) {
+            i++;
+        } else if (src[i] == ',' && src[i + 1] == ',') {
+            while (src[i] && src[i] != '\n') i++;
+        } else {
+            norm[j++] = src[i++];
+        }
+    }
+    norm[j] = '\0';
+
+    bool ok = (strstr(norm, "$*.;,:,")  != NULL) ||
+              (strstr(norm, "#*.;,:,")  != NULL) ||
+              (strstr(norm, "#$*.;,:,") != NULL) ||
+              (strstr(norm, "$*;,:,")   != NULL) ||
+              (strstr(norm, "#*;,:,")   != NULL) ||
+              (strstr(norm, "#$*;,:,")  != NULL);
+
+    free(norm);
+    return ok;
+}
+
 static void emit_runtime(FILE *out) {
     fprintf(out,
         "#include <stdio.h>\n"
@@ -323,27 +350,39 @@ int main(int argc, char **argv) {
         fprintf(stderr, "Usage: %s <program.fml> [output_exe]\n", *(argv + 0));
         return 1;
     }
+
     const char *in_path = *(argv + 1);
     const char *out_exe = (argc >= 3) ? *(argv + 2) : "a.exe";
+
     FILE *f = fopen(in_path, "rb");
     if (!f) {
         perror("Failed to open FML file");
         return 1;
     }
+
     char *src = calloc(1, MAX_SRC);
     if (!src) { fclose(f); return 1; }
     size_t n = fread(src, 1, MAX_SRC - 1, f);
     src[n] = '\0';
     fclose(f);
+
+    if (!has_return_protocol(src)) {
+        fprintf(stderr, "FML Compile Error: Missing return protocol ($ * . ;, :, , | # * . ;, :, , | #$ * . ;, :, ,).\n");
+        free(src);
+        return 1;
+    }
+
     FILE *c_out = fopen("_fml_out.c", "wb");
     if (!c_out) {
         perror("Failed to create intermediate C file");
         free(src);
         return 1;
     }
+
     compile_fml(src, c_out);
     fclose(c_out);
     free(src);
+
     char cmd[1024];
     snprintf(cmd, sizeof(cmd), "gcc -O2 _fml_out.c -o \"%s\"", out_exe);
     int res = system(cmd);
@@ -351,6 +390,7 @@ int main(int argc, char **argv) {
         fprintf(stderr, "GCC compilation failed.\n");
         return 1;
     }
+
     printf("Compiled %s -> %s (and generated _fml_out.c)\n", in_path, out_exe);
     return 0;
 }
