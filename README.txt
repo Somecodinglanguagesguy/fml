@@ -22,7 +22,7 @@ Command     Action
 $           Sets PR to 16-bit width and wipes value to 0
 $#          Sets PR to 32-bit width and wipes value to 0
 $$#         Sets PR to 64-bit width and wipes value to 0
-*           Toggles PR between signed and unsigned
+*           Toggles PR between signed and unsigned it keeps the bit and if the top bit is zero it keeps the same number
 <           Sets PR to its current minimum value possible (0 or signed min)
 >           Sets PR to its current maximum value possible (unsigned or signed max)
 +           Increments PR by 1
@@ -36,8 +36,8 @@ Command     Action
 :,          Loads PR value into YmR (y-axis mover register, PR retains its value)
 ;,          Loads PR value into ZmR (z-axis mover register, PR retains its value)
 !           Terminates the line and moves PR by (XmR, YmR, ZmR)
-[ X / Y / Z] Remotely reads the value of RX/Y/Z (disclaimer must be written in increments) or applies one action ( + - . etc)
-[ X / Y / Z . ] Remotely Wipes the value of RX/Y/Z (disclaimer must be written in increments)
+[ X / Y / Z] Remotely reads the value of RX/Y/Z (disclaimer must be written in increments and is absolute) or applies one action ( + - . etc)
+[ X / Y / Z . ] Remotely Wipes the value of RX/Y/Z (disclaimer must be written in increments and is absolute)
 
 Arithmetic & Control flow
 
@@ -59,6 +59,7 @@ Command     Action
 Exit codes
 
 Final Bitwidth  Status    Exit code
+32 & 64 bit     Invalid   Please no
 $ 16-bit        Ran Fine  0
 # 8-bit         Try again 1
 #$ 4-bit        Try again and log (dumps register state to stderr) 2
@@ -67,14 +68,18 @@ Entry (Main)
 
 $$# > < * ;, :, + , ! ,, R-1/0/0
 
-Initialises R-1/0/0 64-bt signed, clears Ymr and Zmr to 0 and loads 1 to XmR then steps into R0/0/0
+Initialises R-1/0/0 64-bit signed, clears Ymr and Zmr to 0 and loads 1 to XmR then steps into R0/0/0
 
 Exit (Return)
-You must go back to R-1/0/0 and have wiped every register
+You must go back to R-1/0/0 and have wiped every register used
 
 $ * ;, :, , | Wipes R-1/0/0 and movers (16 - bit)
 # * ;, :, , | Wipes R-1/0/0 and movers (8 - bit)
 #$ * ;, :, , | Wipes R-1/0/0 and movers (4 - bit)
+
+Notes
+
+Underflowing or overflower just wraps around.
 
 Building and running
 
@@ -92,7 +97,7 @@ bash
 3. Compile to a Native Executable
 bash
 
-./fmlc hello.fml calc.exe
+./fmlc calc.fml calc.exe
 ./calc.exe
 
 Example: calc.fml
