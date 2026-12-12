@@ -170,10 +170,29 @@ static void compile_paren(FILE *out, const char *src, size_t *ip) {
                 else if (op == '%') fprintf(out, "acc = (%lldLL != 0) ? (acc %% %lldLL) : 0; ", (long long)num, (long long)num);
                 pending_op = false;
             }
-        } else if (strchr("+-*/%", src[*ip])) {
+        } else if (!pending_op && has_lhs && strchr("+-*/%", src[*ip])) {
             op = src[*ip];
             pending_op = true;
             (*ip)++;
+        } else if (src[*ip] == '+' || src[*ip] == '-') {
+            int64_t val = 0;
+            while (src[*ip] == '+' || src[*ip] == '-') {
+                if (src[*ip] == '+') val++;
+                else val--;
+                (*ip)++;
+                skip_ws_and_comments(src, ip);
+            }
+            if (!has_lhs) {
+                fprintf(out, "acc = %lldLL; ", (long long)val);
+                has_lhs = true;
+            } else {
+                if (op == '+') fprintf(out, "acc += %lldLL; ", (long long)val);
+                else if (op == '-') fprintf(out, "acc -= %lldLL; ", (long long)val);
+                else if (op == '*') fprintf(out, "acc *= %lldLL; ", (long long)val);
+                else if (op == '/') fprintf(out, "acc = (%lldLL != 0) ? (acc / %lldLL) : 0; ", (long long)val, (long long)val);
+                else if (op == '%') fprintf(out, "acc = (%lldLL != 0) ? (acc %% %lldLL) : 0; ", (long long)val, (long long)val);
+                pending_op = false;
+            }
         } else {
             (*ip)++;
         }
@@ -191,6 +210,7 @@ static void compile_fml(const char *src, FILE *out) {
     emit_runtime(out);
     size_t ip = 0;
     int open_elses = 0;
+    int open_ifs = 0;
 
     while (src[ip]) {
         skip_ws_and_comments(src, &ip);
@@ -228,9 +248,14 @@ static void compile_fml(const char *src, FILE *out) {
             } else {
                 fprintf(out, "        px = -1; py = 0; pz = 0;\n");
             }
-            fprintf(out, "    }\n");
+            // Keep `if (last_cond) {` open until `?!`!
+            open_ifs++;
         } else if (src[ip] == '?' && src[ip + 1] == '!') {
             ip += 2;
+            if (open_ifs > 0) {
+                fprintf(out, "    }\n");
+                open_ifs--;
+            }
             fprintf(out, "    if (!last_cond) {\n");
             open_elses++;
         } else if (src[ip] == '(') {
@@ -250,7 +275,7 @@ static void compile_fml(const char *src, FILE *out) {
             int64_t z = eval_coord_axis(src, &p, end);
 
             bool inside_wipe = false;
-            for (size_t k = p; k < end; k++) {
+            for (size_t k = start; k < end; k++) {
                 if (src[k] == '.') inside_wipe = true;
             }
 
@@ -262,19 +287,19 @@ static void compile_fml(const char *src, FILE *out) {
                 char next = src[ip];
                 if (next == '+') {
                     fprintf(out, "    { Reg *t = get_reg(%lldLL, %lldLL, %lldLL); write_r(t, read_r(t) + 1); }\n",
-                    (long long)x, (long long)y, (long long)z);
+                            (long long)x, (long long)y, (long long)z);
                     ip++;
                 } else if (next == '-') {
-                    fprintf(out, "    { Reg t = get_reg(%lldLL, %lldLL, %lldLL); write_r(t, read_r(t) - 1); }\n",
-                    (long long)x, (long long)y, (long long)z);
+                    fprintf(out, "    { Reg *t = get_reg(%lldLL, %lldLL, %lldLL); write_r(t, read_r(t) - 1); }\n",
+                            (long long)x, (long long)y, (long long)z);
                     ip++;
-                } else if (next == '.') {
+                } else if (next == '*') {
                     fprintf(out, "    get_reg(%lldLL, %lldLL, %lldLL)->is_signed ^= 1;\n",
-                    (long long)x, (long long)y, (long long)z);
+                            (long long)x, (long long)y, (long long)z);
                     ip++;
                 } else if (next == '.') {
                     fprintf(out, "    get_reg(%lldLL, %lldLL, %lldLL)->raw = 0;\n",
-                    (long long)x, (long long)y, (long long)z);
+                            (long long)x, (long long)y, (long long)z);
                     ip++;
                 }
             }
@@ -323,6 +348,10 @@ static void compile_fml(const char *src, FILE *out) {
         } else {
             ip += 1;
         }
+    }
+    while (open_ifs > 0) {
+        fprintf(out, "    }\n");
+        open_ifs--;
     }
     while (open_elses > 0) {
         fprintf(out, "    }\n");
