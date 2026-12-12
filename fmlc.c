@@ -210,7 +210,10 @@ static void compile_fml(const char *src, FILE *out) {
     emit_runtime(out);
     size_t ip = 0;
     int open_elses = 0;
-    int open_ifs = 0;
+    int cond_stack[64];
+    int else_depth_stack[64];
+    int cond_top = 0;
+    int cond_id = 0;
 
     while (src[ip]) {
         skip_ws_and_comments(src, &ip);
@@ -231,8 +234,12 @@ static void compile_fml(const char *src, FILE *out) {
         } else if (src[ip] == '?' && src[ip + 1] == '?') {
             ip += 2;
             skip_ws_and_comments(src, &ip);
-            fprintf(out, "    last_cond = (read_r(pr()) == 1);\n");
-            fprintf(out, "    if (last_cond) {\n");
+            int id = cond_id++;
+            cond_stack[cond_top] = id;
+            else_depth_stack[cond_top] = open_elses;
+            cond_top++;
+            fprintf(out, "    bool cond_%d = (read_r(pr()) == 1);\n", id);
+            fprintf(out, "    if (cond_%d) {\n", id);
             if (src[ip] == '[') {
                 size_t temp_ip = ip + 1;
                 size_t end = temp_ip;
@@ -244,19 +251,25 @@ static void compile_fml(const char *src, FILE *out) {
                 int64_t tz = eval_coord_axis(src, &temp_ip, end);
                 ip = (src[end] == ']') ? end + 1 : end;
                 fprintf(out, "        px = %lldLL; py = %lldLL; pz = %lldLL; get_reg(px, py, pz);\n",
-                        (long long)tx, (long long)ty, (long long)tz);
+                (long long)tx, (long long)ty, (long long)tz);
             } else {
                 fprintf(out, "        px = -1; py = 0; pz = 0;\n");
             }
-            // Keep `if (last_cond) {` open until `?!`!
-            open_ifs++;
         } else if (src[ip] == '?' && src[ip + 1] == '!') {
             ip += 2;
-            if (open_ifs > 0) {
-                fprintf(out, "    }\n");
-                open_ifs--;
+            int id = 0;
+            int target_else_depth = 0;
+            if (cond_top > 0) {
+                cond_top--;
+                id = cond_stack[cond_top];
+                target_else_depth = else_depth_stack[cond_top];
             }
-            fprintf(out, "    if (!last_cond) {\n");
+            while (open_elses > target_else_depth) {
+                fprintf(out, "    }\n");
+                open_elses--;
+            }
+            fprintf(out, "    }\n");
+            fprintf(out, "    if (!cond_%d) {\n", id);
             open_elses++;
         } else if (src[ip] == '(') {
             compile_paren(out, src, &ip);
@@ -349,9 +362,9 @@ static void compile_fml(const char *src, FILE *out) {
             ip += 1;
         }
     }
-    while (open_ifs > 0) {
+    while (cond_top > 0) {
         fprintf(out, "    }\n");
-        open_ifs--;
+        cond_top--;
     }
     while (open_elses > 0) {
         fprintf(out, "    }\n");
