@@ -197,10 +197,31 @@ static void parse_paren_expr(VM *vm, const char *src, size_t *ip) {
                 }
                 pending_op = false;
             }
-        } else if (strchr("+-*/%", src[*ip])) {
+        } else if (!pending_op && has_lhs && strchr("+-*/%", src[*ip])) {
             op = src[*ip];
             pending_op = true;
             (*ip)++;
+        } else if (src[*ip] == '+' || src[*ip] == '-') {
+            int64_t val = 0;
+            while (src[*ip] == '+' || src[*ip] == '-') {
+                if (src[*ip] == '+') val++;
+                else val--;
+                (*ip)++;
+                skip_ws_and_comments(src, ip);
+            }
+            if (!has_lhs) {
+                acc = val;
+                has_lhs = true;
+            } else {
+                switch (op) {
+                    case '+': acc += val; break;
+                    case '-': acc -= val; break;
+                    case '*': acc *= val; break;
+                    case '/': acc = (val != 0) ? (acc / val) : 0; break;
+                    case '%': acc = (val != 0) ? (acc % val) : 0; break;
+                }
+                pending_op = false;
+            }
         } else {
             (*ip)++;
         }
@@ -367,6 +388,9 @@ static int run_fml(const char *src) {
             ip += 1;
         } else if (src[ip] == '-') {
             write_val(pr(vm), read_val(pr(vm)) - 1);
+            ip += 1;
+        } else if (src[ip] == '.') {
+            write_val(pr(vm), 0);
             ip += 1;
         } else {
             ip += 1;
